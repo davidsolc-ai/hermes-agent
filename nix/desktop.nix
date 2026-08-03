@@ -29,9 +29,29 @@ let
   packageJson = builtins.fromJSON (builtins.readFile (npm.src + "/apps/desktop/package.json"));
   version = packageJson.version;
 
+  # The headers URL is derived from `electron.version`, so the hash has to
+  # track that version too. A single hardcoded sha256 silently breaks whenever
+  # the nixpkgs this flake resolves against bumps electron: the URL moves, the
+  # hash does not, and the build dies with an opaque fixed-output mismatch
+  # far from the cause. That is exactly what happened when a consumer pointed
+  # `inputs.nixpkgs` at their own nixpkgs-unstable (electron 41.0.2 -> 41.10.3).
+  # Key the hashes by version instead, and fail at eval with an actionable
+  # message for versions we do not know yet.
+  electronHeaderHashes = {
+    "41.0.2" = "sha256-zi/QMwRZ0+FwE9XTE+DiSIeJXAwxmLKEaBWD5W3pMOI=";
+    "41.10.3" = "sha256-f8bSbLRmtbP93CJAvEBs+sHWDZ1xP2bcpLhC1EnOmZU=";
+  };
+
   electronHeaders = pkgs.fetchurl {
     url = "https://artifacts.electronjs.org/headers/dist/v${electron.version}/node-v${electron.version}-headers.tar.gz";
-    sha256 = "sha256-zi/QMwRZ0+FwE9XTE+DiSIeJXAwxmLKEaBWD5W3pMOI=";
+    sha256 =
+      electronHeaderHashes.${electron.version}
+        or (throw ''
+          hermes desktop: no Electron headers hash recorded for electron ${electron.version}.
+          Add one to electronHeaderHashes in nix/desktop.nix:
+            nix store prefetch-file \
+              https://artifacts.electronjs.org/headers/dist/v${electron.version}/node-v${electron.version}-headers.tar.gz
+        '');
   };
 
   # node-pty ships no Electron-tagged prebuild we can trust to match this
