@@ -17,27 +17,6 @@
   ...
 }:
 let
-  # The headers URL is derived from `electron.version`, so the hash has to
-  # track that version too. A single hardcoded sha256 silently breaks whenever
-  # a consumer follows a newer nixpkgs: the URL moves but the hash does not.
-  # Key hashes by version and fail at eval with an actionable message.
-  electronHeaderHashes = {
-    "41.9.1" = "sha256-zOl8rx6woWh7aeRUOlkTMviKc/EAQQX6nr/MxAx1ZPI=";
-    "41.10.3" = "sha256-f8bSbLRmtbP93CJAvEBs+sHWDZ1xP2bcpLhC1EnOmZU=";
-  };
-
-  electronHeaders = pkgs.fetchurl {
-    url = "https://artifacts.electronjs.org/headers/dist/v${electron.version}/node-v${electron.version}-headers.tar.gz";
-    sha256 =
-      electronHeaderHashes.${electron.version}
-        or (throw ''
-          hermes desktop: no Electron headers hash recorded for electron ${electron.version}.
-          Add one to electronHeaderHashes in nix/desktop.nix:
-            nix store prefetch-file \
-              https://artifacts.electronjs.org/headers/dist/v${electron.version}/node-v${electron.version}-headers.tar.gz
-        '');
-  };
-
   # node-pty ships no Electron-tagged prebuild we can trust to match this
   # exact nixpkgs electron version, so it's always compiled from source
   # against Electron's own headers (not whatever Node ran `npm`).
@@ -87,18 +66,17 @@ let
         node scripts/bundle-electron-main.mjs
 
         # Compile node-pty against Electron's actual ABI (the nixpkgs
-        # `electron` we ship). Headers come from a pinned fetchurl input
-        # since the sandbox has no network here, so node-gyp's
-        # normal --disturl download path can't run.
-        mkdir -p "$TMPDIR/electron-headers"
-        tar -xzf ${electronHeaders} -C "$TMPDIR/electron-headers" --strip-components=1
+        # `electron` we ship). The headers come from nixpkgs' own
+        # `electron.headers` output, so they are version-locked to that same
+        # `electron` and need no hash of our own. The sandbox has no network
+        # here, so node-gyp's normal --disturl download path can't run.
 
         ${lib.getExe hermesNpmLib.node-gyp} rebuild \
           --directory=../../node_modules/node-pty \
           --build-from-source \
           --runtime=electron \
           --target=${electron.version} \
-          --nodedir="$TMPDIR/electron-headers" \
+          --nodedir=${electron.headers} \
           --disturl="" \
           --offline
 
